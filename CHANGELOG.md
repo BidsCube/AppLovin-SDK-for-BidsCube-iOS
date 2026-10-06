@@ -6,6 +6,15 @@ All notable changes to the Bidscube iOS SDK and AppLovin MAX adapter are documen
 
 ---
 
+## [1.1.13] - 2026-10-06
+
+### Fixed
+
+- **MAX banner `-5101`:** `ALBidscubeMediationAdapter` now retains the banner/MREC/leader load callback. Previously `BidscubeAdViewMAXCallback` was only held weakly by `ImageAdView`, so MAX never received `didLoadAdView` and timed out (~10.1s).
+- **Video audio session:** On device, AVPlayer uses the full AAC track (`AVAudioSession` playback). After close, the session is deactivated with `notifyOthersOnDeactivation` so Unity/host audio can resume. Simulator still uses a video-only composition because CoreAudio I/O is missing (`-11800` / `-12746`).
+
+---
+
 ## [1.1.12] - 2026-10-06
 
 ### Fixed

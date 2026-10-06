@@ -141,7 +141,13 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         )
 
         ensurePlayerReady()
-        startPlayer(url: ad.inlineAd.mediaURL, stripAudio: Self.shouldPreferVideoOnlyPlayback)
+        let stripAudio = Self.shouldPreferVideoOnlyPlayback
+        Logger.player(
+            stripAudio
+                ? "Playback audio stripped (simulator CoreAudio workaround)"
+                : "Playback audio enabled (device)"
+        )
+        startPlayer(url: ad.inlineAd.mediaURL, stripAudio: stripAudio)
 
         if let adViewController = findViewController() as? AdViewController {
             adViewController.setVideoPlayingState(true)
@@ -653,10 +659,21 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         playerItem = nil
         playerLayer?.removeFromSuperlayer()
         playerLayer = nil
+        deactivatePlaybackAudioIfNeeded()
         if !keepSession {
             resolvedAd = nil
             vastXml = nil
         }
+    }
+
+    private func deactivatePlaybackAudioIfNeeded() {
+        #if !targetEnvironment(simulator)
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            Logger.player("Audio session restore skipped: \(error.localizedDescription)")
+        }
+        #endif
     }
 
     private func removeItemObservers() {

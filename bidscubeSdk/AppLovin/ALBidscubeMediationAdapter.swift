@@ -192,6 +192,7 @@ final class ALBidscubeMediationAdapter: ALMediationAdapter {
     var cachedRewardedPayload: BidscubeSDK.BidscubeAdPayload?
 
     weak var loadedBannerView: UIView?
+    private var loadedBannerCallback: AdCallback?
 
     override var thirdPartySdkName: String { "Bidscube" }
 
@@ -227,6 +228,7 @@ final class ALBidscubeMediationAdapter: ALMediationAdapter {
         rewardedReady = false
         cachedRewardedPayload = nil
         loadedBannerView = nil
+        loadedBannerCallback = nil
     }
 
     private func mapLoadError(_ message: String) -> MAAdapterError {
@@ -589,6 +591,7 @@ extension ALBidscubeMediationAdapter: MAAdViewAdapter {
             // Android parity: all MAX AdView formats use getImageAdView + adViewHolder callback wiring.
             let adViewHolder = BidscubeMAXAdViewHolder()
             let callback = BidscubeAdViewMAXCallback(delegate: delegate, adViewHolder: adViewHolder)
+            self.loadedBannerCallback = callback
             adViewHolder.view = BidscubeSDK.getImageAdView(
                 placement,
                 callback,
