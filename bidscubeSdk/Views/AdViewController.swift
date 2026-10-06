@@ -63,14 +63,13 @@ public final class AdViewController: UIViewController {
     
     public override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        guard isBeingDismissed || isMovingFromParent else { return }
         if let videoAdView = adView as? VideoAdView {
             videoAdView.cleanup()
         }
         if let bannerAdView = adView as? BannerAdView {
             bannerAdView.detachFromScreen()
         }
-        
-        
         loadingTimeoutTimer?.invalidate()
         loadingTimeoutTimer = nil
     }

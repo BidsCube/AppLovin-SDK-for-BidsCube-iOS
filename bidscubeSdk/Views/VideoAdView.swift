@@ -98,6 +98,7 @@ public final class VideoAdView: UIView {
         Logger.player("Video ad request resolved for placement \(placementId). Starting player load from XML payload.")
         
         self.clickURL = clickURL
+        let playbackVAST = VastParser.sanitizeForPlayback(vastXML)
         
         cleanup()
 
@@ -114,7 +115,7 @@ public final class VideoAdView: UIView {
                 customPlayer.bottomAnchor.constraint(equalTo: bottomAnchor)
             ])
             Logger.player("Using client custom video player for placement \(placementId)")
-            customPlayer.loadVAST(source: vastXML, isURL: false, clickURL: clickURL)
+            customPlayer.loadVAST(source: playbackVAST, isURL: false, clickURL: clickURL)
             webView.isHidden = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.loadingLabel.isHidden = true
@@ -122,7 +123,7 @@ public final class VideoAdView: UIView {
             return
         }
         
-        startDefaultVideoLoad(vastXML: vastXML)
+        startDefaultVideoLoad(vastXML: playbackVAST)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
             self.loadingLabel.isHidden = true
         }

@@ -6,6 +6,21 @@ All notable changes to the Bidscube iOS SDK and AppLovin MAX adapter are documen
 
 ---
 
+## [1.1.12] - 2026-10-06
+
+### Fixed
+
+- **Inline VAST video playback:** SSP `MediaFile` CDATA URLs with leading/trailing whitespace are trimmed before IMA/AVPlayer. IMA now loads inline VAST via `adsResponse` instead of a `data:` URI (IMA error 400).
+- **Modern pod progressive mp4:** Inline progressive VAST plays through AVPlayer (`LegacyVideoAdHandler`); IMA remains for wrappers and VAST tag URLs. The modern CocoaPod and SwiftPM target now include those AVPlayer sources.
+- **Simulator AVPlayer `-11800` / `-12746`:** When the simulator has no audio I/O, playback uses a video-only composition. Devices keep audio; pipeline errors retry without the audio track.
+- **Fullscreen video teardown:** `AdViewController` cleans up the player only when the screen is actually dismissed, so `viewDidDisappear` no longer kills playback mid-roll.
+
+### Added
+
+- Unit tests for VAST CDATA sanitization and padded Bidscube `MediaFile` URLs.
+
+---
+
 ## [1.1.11] - 2026-08-21
 
 ### Fixed

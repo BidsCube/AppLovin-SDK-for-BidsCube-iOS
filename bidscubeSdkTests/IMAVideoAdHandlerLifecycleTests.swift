@@ -66,6 +66,17 @@ struct IMAVideoAdHandlerLifecycleTests {
         #expect(handler.bidscubeTesting_hasRequestedAds)
     }
 
+    @Test func vastXMLMediaFileURLIsTrimmedOnInit() {
+        let padded = """
+        <VAST version="3.0"><Ad><InLine><Creatives><Creative><Linear><MediaFiles>
+        <MediaFile type="video/mp4"><![CDATA[ https://cdn.example/video.mp4                 ]]></MediaFile>
+        </MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>
+        """
+        let handler = IMAVideoAdHandler(vastXML: padded)
+        #expect(handler.bidscubeTesting_vastXML?.contains("<![CDATA[https://cdn.example/video.mp4]]>") == true)
+        #expect(handler.bidscubeTesting_vastXML?.contains("<![CDATA[ https://") != true)
+    }
+
     @Test func refreshAfterRequestIsBlocked() async {
         let (host, handler, _) = makeAttachedHandler()
         defer { host.tearDown() }

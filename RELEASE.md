@@ -1,31 +1,33 @@
-# Release 1.1.10
+# Release 1.1.12
 
-Publisher-focused logging fix: all banner/image code paths now emit diagnostics under the unified **`BidscubeMAX`** console tag when logging is enabled.
+Inline VAST video playback fix: progressive mp4 ads load through AVPlayer, padded `MediaFile` CDATA URLs are trimmed, and the simulator audio pipeline no longer fails the ad.
 
-## What changed in 1.1.10
+## What changed in 1.1.12
 
-- **`getBannerAdView` / banner APIs** use `Logger.imageAd` → duplicated to `[BidscubeMAX]` (same as MAX `getImageAdView` path).
-- **`ImageAdView` / `BannerAdView`** no longer use raw `print()`; HTML render, click URL extraction, and clicks go through `Logger` and respect `enable_logging`.
-- **Docs:** [applovin-adapter/README.md — Publisher logging](applovin-adapter/README.md#publisher-logging-bidscubemax).
+- **VAST sanitization:** leading/trailing whitespace in CDATA media URLs is stripped before playback.
+- **IMA:** inline VAST is passed as `adsResponse` (not a `data:` URI); wrappers still use IMA.
+- **Modern pod:** inline progressive VAST uses AVPlayer; AVPlayer sources are included in `BidscubeSDKAppLovin`.
+- **Simulator:** video-only composition when audio I/O is missing (`-11800` / `-12746`).
+- **Teardown:** fullscreen player is not destroyed on every `viewDidDisappear`.
 
 ## Release checklist
 
-1. Bump `Constants.sdkVersion` and root `.podspec` files to **1.1.10**.
+1. Bump `Constants.sdkVersion` and root `.podspec` files to **1.1.12**.
 2. Update `CHANGELOG.md`, `README.md`, `applovin-adapter/README.md`.
-3. Run `./scripts/sync-cocoapods-spec.sh` (creates `BidscubeSDKAppLovin/1.1.10/` and `BidscubeSDKAppLovinLegacy/1.1.10/`).
-4. **Commit** on `main`, including both `1.1.10` spec folders.
-5. **Tag and push** — `git tag v1.1.10 && git push max main && git push max v1.1.10`
+3. Run `./scripts/sync-cocoapods-spec.sh` (creates `BidscubeSDKAppLovin/1.1.12/` and `BidscubeSDKAppLovinLegacy/1.1.12/`).
+4. **Commit** on `main`, including both `1.1.12` spec folders.
+5. **Tag and push** — `git tag v1.1.12 && git push max main && git push max v1.1.12`
 
 ## Integrator upgrade
 
 ```ruby
-pod 'BidscubeSDKAppLovin', '1.1.10'
+pod 'BidscubeSDKAppLovin', '1.1.12'
 # or
-pod 'BidscubeSDKAppLovinLegacy', '1.1.10'
+pod 'BidscubeSDKAppLovinLegacy', '1.1.12'
 ```
 
 ```bash
 pod install --repo-update
 ```
 
-No API migration required. Enable logging per [Publisher logging guide](applovin-adapter/README.md#publisher-logging-bidscubemax).
+No API migration required. MAX adapter class remains `ALBidscubeMediationAdapter`.

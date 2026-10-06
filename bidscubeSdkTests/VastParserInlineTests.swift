@@ -48,4 +48,28 @@ struct VastParserInlineTests {
         #expect(VastParser.wrapperTagURI(in: vastWrapper) == "https://ssp.example/vast/inline")
         #expect(VastParser.parseInlineAd(from: vastWrapper) == nil)
     }
+
+    @Test func sanitizeForPlaybackTrimsPaddedMediaFileURL() {
+        let padded = """
+        <VAST version="3.0"><Ad><InLine><Creatives><Creative><Linear><MediaFiles>
+        <MediaFile delivery="progressive" type="video/mp4"><![CDATA[ https://cdn.example/video.mp4                 ]]></MediaFile>
+        </MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>
+        """
+        let sanitized = VastParser.sanitizeForPlayback(padded)
+        #expect(sanitized.contains("<![CDATA[https://cdn.example/video.mp4]]>"))
+        #expect(!sanitized.contains("<![CDATA[ https://cdn.example/video.mp4"))
+        #expect(VastParser.parseInlineAd(from: padded)?.mediaURL.absoluteString == "https://cdn.example/video.mp4")
+        #expect(VastParser.parseInlineAd(from: sanitized)?.mediaURL.absoluteString == "https://cdn.example/video.mp4")
+    }
+
+    @Test func paddedBidscubeMediaFileIsInlineProgressive() {
+        let ssp = """
+        <VAST version="3.0"><Ad id="20"><InLine><AdSystem version="3.0">Bidscube</AdSystem>
+        <Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles>
+        <MediaFile delivery="progressive" type="video/mp4" bitrate="800" width="360" height="640"><![CDATA[ https://assets.remerge.io/ad.mp4?1                 ]]></MediaFile>
+        </MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>
+        """
+        let inline = VastParser.parseInlineAd(from: VastParser.sanitizeForPlayback(ssp))
+        #expect(inline?.mediaURL.absoluteString == "https://assets.remerge.io/ad.mp4?1")
+    }
 }

@@ -295,6 +295,32 @@ enum VastParser {
         return nil
     }
 
+    /// SSP MediaFile CDATA often wraps the mp4 URL in leading/trailing whitespace.
+    /// IMA fails playback (error 400) unless those URLs are trimmed in the XML itself.
+    static func sanitizeForPlayback(_ vastXml: String) -> String {
+        let source = NSMutableString(string: vastXml)
+        guard let regex = try? NSRegularExpression(
+            pattern: #"<!\[CDATA\[(.*?)\]\]>"#,
+            options: [.dotMatchesLineSeparators]
+        ) else {
+            return vastXml
+        }
+
+        let fullRange = NSRange(location: 0, length: source.length)
+        let matches = regex.matches(in: source as String, options: [], range: fullRange)
+        for match in matches.reversed() {
+            guard match.numberOfRanges > 1 else { continue }
+            let inner = source.substring(with: match.range(at: 1))
+            let trimmed = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+            let compact = trimmed.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            let looksLikeURL = compact.lowercased().hasPrefix("http://") || compact.lowercased().hasPrefix("https://")
+            let cleaned = looksLikeURL ? compact : trimmed
+            guard cleaned != inner else { continue }
+            source.replaceCharacters(in: match.range, with: "<![CDATA[\(cleaned)]]>")
+        }
+        return source as String
+    }
+
     static func parseInlineAd(from vastXml: String) -> VastInlineAd? {
         let trimmed = vastXml.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

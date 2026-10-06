@@ -46,7 +46,6 @@ let package = Package(
                 "Views/CustomAdRenderView.swift",
                 "Views/IMAVideoAdHandler.swift.disabled",
                 "Logger/SDKLogger.swift",
-                "Video/Legacy",
                 "bidscubeSdk.docc",
             ],
             publicHeadersPath: "include",

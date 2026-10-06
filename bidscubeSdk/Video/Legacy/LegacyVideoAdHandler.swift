@@ -32,6 +32,8 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
     private var loadSessionId = UUID()
     private var resolutionErrorURLs: [String] = []
     private var didDismissUI = false
+    private var pendingPlaybackURL: URL?
+    private var didRetryWithoutAudio = false
 
     private var prepareTimeoutSeconds: TimeInterval {
         let timeoutMs = BidscubeSDK.getConfiguration()?.defaultAdTimeoutMs ?? Constants.defaultTimeoutMs
@@ -67,6 +69,8 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         callbackGuard = VideoCallbackGuard()
         fallbackClickURL = clickURL
         resolutionErrorURLs = []
+        pendingPlaybackURL = nil
+        didRetryWithoutAudio = false
         isHidden = false
         let sessionId = UUID()
         loadSessionId = sessionId
@@ -126,6 +130,8 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         guard loadSessionId == sessionId, !callbackGuard.hasFailed else { return }
         resolvedAd = ad
         vastXml = ad.vastXml
+        pendingPlaybackURL = ad.inlineAd.mediaURL
+        didRetryWithoutAudio = false
         trackingContext.assetURI = ad.inlineAd.mediaURL.absoluteString
         postVideoCompanion = ad.companion ?? VastParser.selectPostVideoCompanion(ad.vastXml)
         sessionController = FullscreenVideoSessionController(
@@ -134,21 +140,8 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             vastXml: ad.vastXml
         )
 
-        let item = AVPlayerItem(url: ad.inlineAd.mediaURL)
-        playerItem = item
-        let player = AVPlayer(playerItem: item)
-        self.player = player
-
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
-        layer.frame = bounds
-        self.layer.insertSublayer(layer, at: 0)
-        playerLayer = layer
-
-        observePlayerItem(item)
-        observeTimeControlStatus(player)
-        addTimeObserver(for: player)
-        startPrepareTimeout()
+        ensurePlayerReady()
+        startPlayer(url: ad.inlineAd.mediaURL, stripAudio: Self.shouldPreferVideoOnlyPlayback)
 
         if let adViewController = findViewController() as? AdViewController {
             adViewController.setVideoPlayingState(true)
@@ -156,8 +149,138 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         }
     }
 
+    private static var shouldPreferVideoOnlyPlayback: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    private func ensurePlayerReady() {
+        layoutIfNeeded()
+        if player == nil {
+            let player = AVPlayer()
+            player.automaticallyWaitsToMinimizeStalling = true
+            configurePlaybackAudio(for: player)
+            self.player = player
+            observeTimeControlStatus(player)
+            addTimeObserver(for: player)
+        }
+        if playerLayer == nil, let player {
+            let layer = AVPlayerLayer(player: player)
+            layer.videoGravity = .resizeAspect
+            layer.frame = bounds.width > 1 ? bounds : UIScreen.main.bounds
+            self.layer.insertSublayer(layer, at: 0)
+            playerLayer = layer
+        } else {
+            playerLayer?.player = player
+        }
+        playerLayer?.frame = bounds.width > 1 ? bounds : UIScreen.main.bounds
+    }
+
+    private func startPlayer(url: URL, stripAudio: Bool) {
+        if stripAudio {
+            Logger.player("Preparing video-only composition for \(url.absoluteString)")
+            startPrepareTimeout()
+            loadVideoOnlyItem(from: url) { [weak self] item in
+                guard let self, !self.callbackGuard.hasFailed else { return }
+                guard let item else {
+                    if !self.didRetryWithoutAudio {
+                        self.didRetryWithoutAudio = true
+                        Logger.player("Video-only composition unavailable, falling back to original media")
+                        self.attach(playerItem: AVPlayerItem(url: url))
+                        return
+                    }
+                    self.handleFailure("Unable to prepare media", code: AdErrorCode.invalidResponse, vastErrorCode: 403)
+                    return
+                }
+                self.attach(playerItem: item)
+            }
+            return
+        }
+        attach(playerItem: AVPlayerItem(url: url))
+    }
+
+    private func attach(playerItem item: AVPlayerItem) {
+        ensurePlayerReady()
+        removeItemObserversKeepingPlayer()
+        playerItem = item
+        observePlayerItem(item)
+        player?.replaceCurrentItem(with: item)
+        startPrepareTimeout()
+    }
+
+    private func loadVideoOnlyItem(from url: URL, completion: @escaping (AVPlayerItem?) -> Void) {
+        let sessionId = loadSessionId
+        let asset = AVURLAsset(url: url)
+        asset.loadValuesAsynchronously(forKeys: ["tracks", "duration"]) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.loadSessionId == sessionId, !self.callbackGuard.hasFailed else { return }
+                var tracksError: NSError?
+                guard asset.statusOfValue(forKey: "tracks", error: &tracksError) == .loaded else {
+                    Logger.player("Video-only tracks load failed: \(tracksError?.localizedDescription ?? "unknown")")
+                    completion(nil)
+                    return
+                }
+                guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+                    Logger.player("Media has no video track")
+                    completion(nil)
+                    return
+                }
+                let composition = AVMutableComposition()
+                guard let compositionTrack = composition.addMutableTrack(
+                    withMediaType: .video,
+                    preferredTrackID: kCMPersistentTrackID_Invalid
+                ) else {
+                    completion(nil)
+                    return
+                }
+                do {
+                    try compositionTrack.insertTimeRange(
+                        CMTimeRange(start: .zero, duration: asset.duration),
+                        of: videoTrack,
+                        at: .zero
+                    )
+                    completion(AVPlayerItem(asset: composition))
+                } catch {
+                    Logger.player("Video-only composition failed: \(error.localizedDescription)")
+                    completion(nil)
+                }
+            }
+        }
+    }
+
+    private func configurePlaybackAudio(for player: AVPlayer) {
+        player.isMuted = false
+        player.volume = 1
+        #if targetEnvironment(simulator)
+        player.isMuted = true
+        player.volume = 0
+        return
+        #else
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch {
+            Logger.player("Audio session unavailable, playing muted: \(error.localizedDescription)")
+            player.isMuted = true
+        }
+        #endif
+    }
+
+    private func shouldRetryWithoutAudio(_ error: NSError?) -> Bool {
+        guard let error else { return false }
+        if error.domain == AVFoundationErrorDomain && error.code == -11800 { return true }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.code == -12746 {
+            return true
+        }
+        return error.code == -12746
+    }
+
     private func observePlayerItem(_ item: AVPlayerItem) {
-        itemStatusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        itemStatusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             DispatchQueue.main.async { self?.handleItemStatus(item) }
         }
 
@@ -208,6 +331,15 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             player?.play()
         case .failed:
             let nsError = item.error as NSError?
+            Logger.player(
+                "AVPlayer item failed code=\(nsError?.code ?? -1) domain=\(nsError?.domain ?? "") info=\(nsError?.userInfo ?? [:])"
+            )
+            if !didRetryWithoutAudio, shouldRetryWithoutAudio(nsError), let url = pendingPlaybackURL {
+                didRetryWithoutAudio = true
+                Logger.player("Retrying playback without audio after render-pipeline error")
+                startPlayer(url: url, stripAudio: true)
+                return
+            }
             handleFailure(
                 item.error?.localizedDescription ?? "Media failed to load",
                 code: nsError?.code ?? AdErrorCode.invalidResponse,
@@ -532,6 +664,13 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         itemStatusObserver = nil
         timeControlStatusObserver?.invalidate()
         timeControlStatusObserver = nil
+        notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
+        notificationTokens.removeAll()
+    }
+
+    private func removeItemObserversKeepingPlayer() {
+        itemStatusObserver?.invalidate()
+        itemStatusObserver = nil
         notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
         notificationTokens.removeAll()
     }

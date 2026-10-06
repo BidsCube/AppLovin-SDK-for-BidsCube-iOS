@@ -15,7 +15,7 @@ final class BidscubeMAXAdViewTests: XCTestCase {
     }
 
     func testBannerAPIUsesImageAdLogger() {
-        XCTAssertEqual(Constants.sdkVersion, "1.1.11")
+        XCTAssertEqual(Constants.sdkVersion, "1.1.12")
         Logger.configureLogging(enableLogging: true, enableDebugMode: false)
         Logger.imageAd("Loading banner view for placement test, position: footer")
     }

@@ -44,7 +44,7 @@ public final class IMAVideoAdHandler: UIView {
     
     public init(vastXML: String, clickURL: String? = nil) {
         self.vastURL = nil
-        self.vastXML = vastXML
+        self.vastXML = VastParser.sanitizeForPlayback(vastXML)
         self.clickURL = clickURL
         super.init(frame: .zero)
         setupBasicView()
@@ -186,6 +186,7 @@ public final class IMAVideoAdHandler: UIView {
         adsManager?.destroy()
         adsManager = nil
 
+        adsLoader?.contentComplete()
         adsLoader?.delegate = nil
         adsLoader = nil
 
@@ -238,19 +239,16 @@ public final class IMAVideoAdHandler: UIView {
                 contentPlayhead: contentPlayhead,
                 userContext: nil
             )
-            
+            adsRequest.adWillAutoPlay = true
             adsLoader.requestAds(with: adsRequest)
-        }
-        else if let vastXML = vastXML {
-            let dataURI = "data:application/xml;base64,\(Data(vastXML.utf8).base64EncodedString())"
-            
+        } else if let vastXML = vastXML {
             let adsRequest = IMAAdsRequest(
-                adTagUrl: dataURI,
+                adsResponse: vastXML,
                 adDisplayContainer: adDisplayContainer,
                 contentPlayhead: contentPlayhead,
                 userContext: nil
             )
-            
+            adsRequest.adWillAutoPlay = true
             adsLoader.requestAds(with: adsRequest)
         } else {
             print("Error: IMAVideoAdHandler: No VAST URL or XML content provided")
@@ -592,6 +590,7 @@ extension IMAVideoAdHandler {
     var bidscubeTesting_adDisplayContainer: IMAAdDisplayContainer? { adDisplayContainer }
     var bidscubeTesting_adsLoader: IMAAdsLoader? { adsLoader }
     var bidscubeTesting_playerLayer: AVPlayerLayer? { playerLayer }
+    var bidscubeTesting_vastXML: String? { vastXML }
 }
 
 extension IMAVideoAdHandler: IMAAdsLoaderDelegate {
@@ -604,7 +603,14 @@ extension IMAVideoAdHandler: IMAAdsLoaderDelegate {
             guard let self else { return }
             self.adsManager = adsLoadedData.adsManager
             self.adsManager?.delegate = self
-            self.adsManager?.initialize(with: nil)
+            let rendering = IMAAdsRenderingSettings()
+            rendering.mimeTypes = ["video/mp4", "application/x-mpegURL"]
+            rendering.loadVideoTimeout = 30
+            rendering.enablePreloading = true
+            if let presenter = self.boundViewController ?? self.parentViewController {
+                rendering.linkOpenerPresentingController = presenter
+            }
+            self.adsManager?.initialize(with: rendering)
             self.callback?.onAdLoaded(self.placementId)
         }
     }
@@ -641,6 +647,7 @@ extension IMAVideoAdHandler: IMAAdsLoaderDelegate {
         }
         
         callback?.onAdFailed(placementId, errorCode: errorCode, errorMessage: userFriendlyMessage)
+        loader.contentComplete()
     }
 }
 
@@ -728,6 +735,7 @@ extension IMAVideoAdHandler: IMAAdsManagerDelegate {
     public func adsManager(_ adsManager: IMAAdsManager, didReceive error: IMAAdError) {
         Logger.error("IMA player error for placement \(placementId): \(error.message ?? "Unknown error")", prefix: Constants.LogPrefixes.player)
         callback?.onAdFailed(placementId, errorCode: error.code.rawValue, errorMessage: error.message ?? "Unknown error")
+        adsLoader?.contentComplete()
         self.adsManager?.destroy()
         self.adsManager = nil
         if BidscubeSDK.isAutoClose() {
