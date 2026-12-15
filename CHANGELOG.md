@@ -6,6 +6,27 @@ All notable changes to the Bidscube iOS SDK and AppLovin MAX adapter are documen
 
 ---
 
+## [1.1.14] - 2026-12-15
+
+### Added
+
+- **MAX privacy signals:** `ALBidscubeMediationAdapter` forwards `hasUserConsent`, `isDoNotSell`, and `isAgeRestrictedUser` (when the AppLovin SDK exposes it) into `BidscubeSDK` on initialize and again before every interstitial, rewarded, and banner load.
+- **`ConsentManager`:** each ad request reads `IABTCF_gdprApplies`, `IABTCF_TCString`, and `IABUSPrivacy_String` from `UserDefaults`. Explicit SDK values override those keys. The adapter does not invent TCF or US Privacy strings.
+- **Tracking limit:** when consent is denied, do-not-sell or COPPA is set, US Privacy opts out of sale, or ATT blocks tracking, the request omits `ifa` and sends `dnt=1`.
+- **Runtime setters:** `BidscubeSDK.setHasUserConsent`, `setDoNotSell`, `setAgeRestrictedUser`, and `setLoggingEnabled`.
+
+### Changed
+
+- **`enableLogging` defaults to `false`.** The MAX adapter enables it only when `isTesting` is true or the server parameter `enable_logging` / `enableLogging` is explicitly true.
+
+### Fixed
+
+- **Rewarded video:** no Skip and no Back. The close button is not shown during playback. Leaving the app before the video ends does not count as a completed view.
+- **Interstitial video:** the close button appears when the skip countdown finishes. Skip stays available.
+- **Host audio:** video playback pauses the app's audio and restores it when the ad closes. On the simulator, playback stays video-only when CoreAudio has no device.
+
+---
+
 ## [1.1.13] - 2026-10-06
 
 ### Fixed

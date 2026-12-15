@@ -35,12 +35,56 @@ func resolveBidscubeLoggingFlags(isTesting: Bool, serverParameters: [String: Any
     return BidscubeMAXLoggingFlags(enableLogging: enableLogging, enableDebugMode: enableDebugMode)
 }
 
+struct BidscubeMAXPrivacySignals: Equatable {
+    let hasUserConsent: Bool?
+    let doNotSell: Bool?
+    let isAgeRestrictedUser: Bool?
+}
+
+/// Maps MAX privacy NSNumber flags. `nil` means the publisher did not set the flag.
+func resolveBidscubePrivacySignals(
+    hasUserConsent: NSNumber?,
+    doNotSell: NSNumber?,
+    isAgeRestrictedUser: NSNumber?
+) -> BidscubeMAXPrivacySignals {
+    BidscubeMAXPrivacySignals(
+        hasUserConsent: hasUserConsent?.boolValue,
+        doNotSell: doNotSell?.boolValue,
+        isAgeRestrictedUser: isAgeRestrictedUser?.boolValue
+    )
+}
+
+private func applyPrivacySignals(from parameters: MAAdapterParameters) {
+    let signals = resolveBidscubePrivacySignals(
+        hasUserConsent: parameters.userConsent,
+        doNotSell: parameters.doNotSell,
+        isAgeRestrictedUser: ageRestrictedUserNumber(from: parameters)
+    )
+    BidscubeSDK.setHasUserConsent(signals.hasUserConsent)
+    BidscubeSDK.setDoNotSell(signals.doNotSell)
+    BidscubeSDK.setAgeRestrictedUser(signals.isAgeRestrictedUser)
+    Logger.maxAdapter(
+        "privacy hasUserConsent=\(signals.hasUserConsent.map { String($0) } ?? "nil") doNotSell=\(signals.doNotSell.map { String($0) } ?? "nil") ageRestricted=\(signals.isAgeRestrictedUser.map { String($0) } ?? "nil")"
+    )
+}
+
+/// `isAgeRestrictedUser` is not on `MAAdapterParameters` in AppLovinSDK 13.2–13.6. Read it when present.
+private func ageRestrictedUserNumber(from parameters: MAAdapterParameters) -> NSNumber? {
+    guard let object = parameters as? NSObject else { return nil }
+    let selector = NSSelectorFromString("isAgeRestrictedUser")
+    guard object.responds(to: selector) else { return nil }
+    return object.perform(selector)?.takeUnretainedValue() as? NSNumber
+}
+
 private func applyBidscubeLogging(from parameters: MAAdapterParameters) {
     let flags = resolveBidscubeLoggingFlags(
         isTesting: parameters.isTesting,
         serverParameters: parameters.serverParameters
     )
     Logger.configureLogging(enableLogging: flags.enableLogging, enableDebugMode: flags.enableDebugMode)
+    if BidscubeSDK.isInitialized() {
+        BidscubeSDK.setLoggingEnabled(flags.enableLogging, debugEnabled: flags.enableDebugMode)
+    }
     Logger.maxAdapterDebug(
         "logging=\(flags.enableLogging) debug=\(flags.enableDebugMode) isTesting=\(parameters.isTesting)"
     )
@@ -131,6 +175,15 @@ private func bidscubeSDKConfig(from parameters: MAAdapterParameters) -> SDKConfi
     if let userId = bidscubeUserId(from: serverParameters) {
         builder = builder.userId(userId)
     }
+    let privacy = resolveBidscubePrivacySignals(
+        hasUserConsent: parameters.userConsent,
+        doNotSell: parameters.doNotSell,
+        isAgeRestrictedUser: ageRestrictedUserNumber(from: parameters)
+    )
+    builder = builder
+        .hasUserConsent(privacy.hasUserConsent)
+        .doNotSell(privacy.doNotSell)
+        .isAgeRestrictedUser(privacy.isAgeRestrictedUser)
     builder = builder.autoClose(bidscubeAutoClose(from: serverParameters))
     return builder.build()
 }
@@ -145,9 +198,11 @@ private func applyUserIdIfNeeded(from parameters: MAAdapterParameters) {
 private func ensureBidscubeInitializedIfNeeded(from parameters: MAAdapterParameters) {
     applyBidscubeLogging(from: parameters)
     applyUserIdIfNeeded(from: parameters)
-    if BidscubeSDK.isInitialized() { return }
-    BidscubeSDK.initialize(config: bidscubeSDKConfig(from: parameters))
-    Logger.maxAdapter("SDK initialized")
+    if !BidscubeSDK.isInitialized() {
+        BidscubeSDK.initialize(config: bidscubeSDKConfig(from: parameters))
+        Logger.maxAdapter("SDK initialized")
+    }
+    applyPrivacySignals(from: parameters)
 }
 
 private func runOnMain(_ block: @escaping () -> Void) {
@@ -215,6 +270,7 @@ final class ALBidscubeMediationAdapter: ALMediationAdapter {
 
         applyBidscubeLogging(from: parameters)
         BidscubeSDK.initialize(config: bidscubeSDKConfig(from: parameters))
+        applyPrivacySignals(from: parameters)
         Logger.maxAdapter("initialize completed")
         Self.lastInitStatus = .initializedSuccess
         completionHandler(.initializedSuccess, nil)
@@ -462,7 +518,7 @@ extension ALBidscubeMediationAdapter: MARewardedAdapter {
         runOnMain {
             BidscubeSDK.setDisplayViewController(presenter)
             let callback = BidscubeRewardedMAXCallback(adapter: self, delegate: delegate)
-            BidscubeSDK.presentCachedAd(payload, from: presenter, callback: callback)
+            BidscubeSDK.presentCachedAd(payload, from: presenter, callback: callback, isRewarded: true)
             self.rewardedReady = false
             self.rewardedPlacementId = nil
             self.cachedRewardedPayload = nil

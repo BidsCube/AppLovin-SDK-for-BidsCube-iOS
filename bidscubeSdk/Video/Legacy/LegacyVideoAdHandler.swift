@@ -34,6 +34,10 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
     private var didDismissUI = false
     private var pendingPlaybackURL: URL?
     private var didRetryWithoutAudio = false
+    private var requiresReward = false
+    private var didSuspendHostAudio = false
+    private var playbackAbandoned = false
+    private var isConfirmingClose = false
 
     private var prepareTimeoutSeconds: TimeInterval {
         let timeoutMs = BidscubeSDK.getConfiguration()?.defaultAdTimeoutMs ?? Constants.defaultTimeoutMs
@@ -62,6 +66,10 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
 
     public func setParentViewController(_ viewController: UIViewController?) {
         parentViewController = viewController
+    }
+
+    func setRequiresReward(_ requiresReward: Bool) {
+        self.requiresReward = requiresReward
     }
 
     public func loadVAST(source: String, isURL: Bool, clickURL: String?) {
@@ -267,7 +275,7 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         #else
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+            try session.setCategory(.playback, mode: .moviePlayback, options: [])
             try session.setActive(true)
         } catch {
             Logger.player("Audio session unavailable, playing muted: \(error.localizedDescription)")
@@ -397,6 +405,14 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
 
     @objc private func playerDidFinish() {
         guard !callbackGuard.hasFired("complete") else { return }
+        if requiresReward, !RewardedViewCredit.shouldCountCompletedView(
+            reachedEnd: true,
+            earlyDismiss: false,
+            appLeftBeforeEnd: playbackAbandoned || UIApplication.shared.applicationState != .active
+        ) {
+            Logger.player("Rewarded completion ignored because the viewer left before the end")
+            return
+        }
         callbackGuard.fireOnce("complete") { [weak self] in
             guard let self else { return }
             self.fireTracking("complete")
@@ -451,8 +467,8 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             guard let self else { return }
             self.callback?.onVideoAdStarted(self.placementId)
             self.fireTracking("start")
+            self.suspendHostAudioIfNeeded()
             self.attachSkipOverlayIfNeeded()
-            self.hideCloseButton()
             if let adViewController = self.findViewController() as? AdViewController {
                 adViewController.setVideoPlayingState(true)
                 adViewController.disableSwipeGestures()
@@ -499,6 +515,27 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
     }
 
     private func requestUserClose() {
+        guard RewardedPlaybackPolicy.requiresCloseConfirmation(
+            isRewarded: requiresReward,
+            videoCompleted: callbackGuard.hasFired("complete")
+        ) else {
+            performUserClose()
+            return
+        }
+        pauseForClosePrompt()
+        guard let presenter = findViewController() else {
+            performUserClose()
+            return
+        }
+        RewardedClosePrompt.present(from: presenter, onConfirm: { [weak self] in
+            self?.isConfirmingClose = false
+            self?.performUserClose()
+        }, onCancel: { [weak self] in
+            self?.resumeAfterClosePrompt()
+        })
+    }
+
+    private func performUserClose() {
         fireTracking("close")
         fireTracking("closelinear")
         ensureSessionController()
@@ -580,11 +617,10 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             showCompanionEndCard(companion)
         }
         if action.showManualCloseButton {
-            showCloseButton()
+            if !requiresReward { showCloseButton() }
             if let adViewController = findViewController() as? AdViewController {
                 adViewController.setVideoPlayingState(false)
                 adViewController.enableSwipeGestures()
-                adViewController.showBackButtonOnVideoComplete()
             }
         }
         if action.fireAdClosed {
@@ -654,6 +690,7 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             player.removeTimeObserver(timeObserver)
         }
         timeObserver = nil
+        resumeHostAudioIfNeeded()
         player?.pause()
         player = nil
         playerItem = nil
@@ -717,7 +754,36 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
         navigationChrome?.hide()
     }
 
+    private func showPlaybackDismissControl() {
+        navigationChrome?.showPlaybackClose()
+        navigationChrome?.bringToFront(in: self)
+    }
+
+    private func pauseForClosePrompt() {
+        isConfirmingClose = true
+        player?.pause()
+    }
+
+    private func resumeAfterClosePrompt() {
+        isConfirmingClose = false
+        guard !callbackGuard.hasFired("complete"), !callbackGuard.hasFailed else { return }
+        player?.play()
+    }
+
+    private func suspendHostAudioIfNeeded() {
+        guard !didSuspendHostAudio else { return }
+        didSuspendHostAudio = true
+        HostAudioSessionGate.suspendForVideoAd()
+    }
+
+    private func resumeHostAudioIfNeeded() {
+        guard didSuspendHostAudio else { return }
+        didSuspendHostAudio = false
+        HostAudioSessionGate.resumeAfterVideoAd()
+    }
+
     private func attachSkipOverlayIfNeeded() {
+        guard RewardedPlaybackPolicy.allowsSkip(isRewarded: requiresReward) else { return }
         guard skipOverlay == nil else { return }
         let overlay = VideoSkipControlOverlay(vastXml: vastXml, delegate: self)
         overlay.attach(to: self)
@@ -742,8 +808,16 @@ public final class LegacyVideoAdHandler: UIView, BidscubeCustomVideoPlayer {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, !self.callbackGuard.hasFired("complete"), !self.callbackGuard.hasFailed else { return }
+            guard let self, !self.isConfirmingClose, !self.callbackGuard.hasFired("complete"), !self.callbackGuard.hasFailed else { return }
             self.player?.play()
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.playbackAbandoned = true
+            self?.player?.pause()
         })
     }
 
@@ -782,6 +856,12 @@ extension LegacyVideoAdHandler: VideoSkipControlOverlay.Delegate {
             guard let self else { return }
             self.callback?.onVideoAdSkippable(self.placementId)
         }
+        showInterstitialCloseIfSkipElapsed()
+    }
+
+    private func showInterstitialCloseIfSkipElapsed() {
+        guard !requiresReward else { return }
+        showPlaybackDismissControl()
     }
 }
 

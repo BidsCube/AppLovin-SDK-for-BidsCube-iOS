@@ -5,6 +5,8 @@ import UIKit
 final class FullscreenVideoChromeControls {
     let backButton: UIButton
     let closeButton: UIButton
+    private var closeLeadingConstraint: NSLayoutConstraint?
+    private var closeTrailingConstraint: NSLayoutConstraint?
 
     init(target: Any, backAction: Selector, closeAction: Selector) {
         backButton = UIButton(type: .system)
@@ -39,29 +41,40 @@ final class FullscreenVideoChromeControls {
             host.addSubview(button)
         }
 
+        let closeLeading = closeButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16)
+        let closeTrailing = closeButton.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -16)
+        closeLeadingConstraint = closeLeading
+        closeTrailingConstraint = closeTrailing
+
         NSLayoutConstraint.activate([
             backButton.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 16),
             backButton.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
 
             closeButton.topAnchor.constraint(equalTo: backButton.topAnchor),
-            closeButton.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -16),
+            closeTrailing,
             closeButton.widthAnchor.constraint(equalToConstant: 40),
             closeButton.heightAnchor.constraint(equalToConstant: 40)
         ])
     }
 
+    /// Interstitial close, shown once skip time has elapsed. Stays on the left so it does not cover Skip.
+    func showPlaybackClose() {
+        backButton.isHidden = true
+        closeTrailingConstraint?.isActive = false
+        closeLeadingConstraint?.isActive = true
+        closeButton.isHidden = false
+        closeButton.alpha = 1
+    }
+
     func show(animated: Bool = true, delay: TimeInterval = 0.5) {
-        backButton.isHidden = false
+        backButton.isHidden = true
         closeButton.isHidden = false
         guard animated else {
-            backButton.alpha = 1
             closeButton.alpha = 1
             return
         }
-        backButton.alpha = 0
         closeButton.alpha = 0
         UIView.animate(withDuration: 0.3, delay: delay, options: .curveEaseInOut) {
-            self.backButton.alpha = 1
             self.closeButton.alpha = 1
         }
     }

@@ -26,6 +26,11 @@ public final class IMAVideoAdHandler: UIView {
     private var htmlEndCard: CompanionEndCardView?
     private var skipOverlay: VideoSkipControlOverlay?
     private var didDismissUI = false
+    private var requiresReward = false
+    private var didSuspendHostAudio = false
+    private var playbackAbandoned = false
+    private var isConfirmingClose = false
+    private var lifecycleTokens: [NSObjectProtocol] = []
     private let handlerInstanceId = UUID()
     private weak var boundViewController: UIViewController?
     private var isPlaybackActive = false
@@ -61,6 +66,10 @@ public final class IMAVideoAdHandler: UIView {
     
     public func setParentViewController(_ viewController: UIViewController?) {
         self.parentViewController = viewController
+    }
+
+    func setRequiresReward(_ requiresReward: Bool) {
+        self.requiresReward = requiresReward
     }
     
     public func refreshIMASetup() {
@@ -200,6 +209,9 @@ public final class IMAVideoAdHandler: UIView {
         playerLayer = nil
         contentPlayer = nil
 
+        resumeHostAudioIfNeeded()
+        lifecycleTokens.forEach { NotificationCenter.default.removeObserver($0) }
+        lifecycleTokens.removeAll()
         gestureRecognizers?.forEach { removeGestureRecognizer($0) }
         backgroundColor = .clear
     }
@@ -272,6 +284,7 @@ public final class IMAVideoAdHandler: UIView {
         let doubleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap))
         doubleTapGesture.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTapGesture)
+        registerRewardLifecycleObservers()
     }
     
     private func setupNavigationChrome() {
@@ -321,19 +334,28 @@ public final class IMAVideoAdHandler: UIView {
         requestUserClose()
     }
 
-    private func ensureSessionController() {
-        if sessionController != nil { return }
-        sessionController = FullscreenVideoSessionController(
-            autoClose: BidscubeSDK.isAutoClose(),
-            playerManagesPostVideo: true,
-            vastXml: vastXML
-        )
-        if let vastXML {
-            postVideoCompanion = VastParser.selectPostVideoCompanion(vastXML)
+    private func requestUserClose() {
+        guard RewardedPlaybackPolicy.requiresCloseConfirmation(
+            isRewarded: requiresReward,
+            videoCompleted: false
+        ), isPlaybackActive else {
+            performUserClose()
+            return
         }
+        pauseForClosePrompt()
+        guard let presenter = findViewController() else {
+            performUserClose()
+            return
+        }
+        RewardedClosePrompt.present(from: presenter, onConfirm: { [weak self] in
+            self?.isConfirmingClose = false
+            self?.performUserClose()
+        }, onCancel: { [weak self] in
+            self?.resumeAfterClosePrompt()
+        })
     }
 
-    private func requestUserClose() {
+    private func performUserClose() {
         ensureSessionController()
         let action = sessionController?.onUserClose() ?? {
             var fallback = FullscreenPostVideoAction()
@@ -344,6 +366,18 @@ public final class IMAVideoAdHandler: UIView {
             return fallback
         }()
         applyPostVideoAction(action, trigger: "USER_CLOSE")
+    }
+
+    private func ensureSessionController() {
+        if sessionController != nil { return }
+        sessionController = FullscreenVideoSessionController(
+            autoClose: BidscubeSDK.isAutoClose(),
+            playerManagesPostVideo: true,
+            vastXml: vastXML
+        )
+        if let vastXML {
+            postVideoCompanion = VastParser.selectPostVideoCompanion(vastXML)
+        }
     }
 
     private func applyPostVideoAction(_ action: FullscreenPostVideoAction, trigger: String) {
@@ -384,11 +418,10 @@ public final class IMAVideoAdHandler: UIView {
         }
 
         if action.showManualCloseButton {
-            showCloseButton()
+            if !requiresReward { showCloseButton() }
             if let adViewController = findViewController() as? AdViewController {
                 adViewController.setVideoPlayingState(false)
                 adViewController.enableSwipeGestures()
-                adViewController.showBackButtonOnVideoComplete()
             }
         }
 
@@ -453,7 +486,48 @@ public final class IMAVideoAdHandler: UIView {
         navigationChrome?.hide()
     }
 
+    private func showPlaybackDismissControl() {
+        navigationChrome?.showPlaybackClose()
+        navigationChrome?.bringToFront(in: self)
+    }
+
+    private func pauseForClosePrompt() {
+        isConfirmingClose = true
+        adsManager?.pause()
+    }
+
+    private func resumeAfterClosePrompt() {
+        isConfirmingClose = false
+        guard isPlaybackActive else { return }
+        adsManager?.resume()
+    }
+
+    private func suspendHostAudioIfNeeded() {
+        guard !didSuspendHostAudio else { return }
+        didSuspendHostAudio = true
+        HostAudioSessionGate.suspendForVideoAd()
+    }
+
+    private func resumeHostAudioIfNeeded() {
+        guard didSuspendHostAudio else { return }
+        didSuspendHostAudio = false
+        HostAudioSessionGate.resumeAfterVideoAd()
+    }
+
+    private func registerRewardLifecycleObservers() {
+        let token = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.playbackAbandoned = true
+            self?.adsManager?.pause()
+        }
+        lifecycleTokens.append(token)
+    }
+
     private func attachSkipOverlayIfNeeded() {
+        guard RewardedPlaybackPolicy.allowsSkip(isRewarded: requiresReward) else { return }
         guard skipOverlay == nil else { return }
         let overlay = VideoSkipControlOverlay(vastXml: vastXML, delegate: self)
         overlay.attach(to: self)
@@ -669,7 +743,7 @@ extension IMAVideoAdHandler: IMAAdsManagerDelegate {
                 guard let self else { return }
                 self.callback?.onAdDisplayed(self.placementId)
                 self.callback?.onVideoAdStarted(self.placementId)
-                self.hideCloseButton()
+                self.suspendHostAudioIfNeeded()
                 self.attachSkipOverlayIfNeeded()
                 if let adViewController = self.findViewController() as? AdViewController {
                     adViewController.setVideoPlayingState(true)
@@ -680,6 +754,14 @@ extension IMAVideoAdHandler: IMAAdsManagerDelegate {
             
         case .COMPLETE:
             Logger.player("IMA player completed playback for placement \(placementId)")
+            if requiresReward, !RewardedViewCredit.shouldCountCompletedView(
+                reachedEnd: true,
+                earlyDismiss: false,
+                appLeftBeforeEnd: playbackAbandoned || UIApplication.shared.applicationState != .active
+            ) {
+                Logger.player("Rewarded completion ignored because the viewer left before the end")
+                break
+            }
             ensureSessionController()
             if sessionController?.shouldFireLinearCompleted() == true {
                 callback?.onVideoAdCompleted(placementId)
@@ -711,8 +793,7 @@ extension IMAVideoAdHandler: IMAAdsManagerDelegate {
             
         case .PAUSE:
             Logger.player("IMA player paused for placement \(placementId)")
-            
-            
+            guard !requiresReward, !isConfirmingClose else { break }
             if let adViewController = findViewController() as? AdViewController {
                 adViewController.setVideoPlayingState(false)
                 adViewController.enableSwipeGestures()
@@ -769,5 +850,7 @@ extension IMAVideoAdHandler: VideoSkipControlOverlay.Delegate {
 
     func onSkipAvailable() {
         callback?.onVideoAdSkippable(placementId)
+        guard !requiresReward else { return }
+        showPlaybackDismissControl()
     }
 }

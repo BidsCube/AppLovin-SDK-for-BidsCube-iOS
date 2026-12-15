@@ -134,6 +134,40 @@ public final class BidscubeSDK {
         }
     }
 
+    /// Updates GDPR consent after `initialize`. `nil` clears the explicit override so IAB UserDefaults apply.
+    public static func setHasUserConsent(_ value: Bool?) {
+        guard configuration != nil else {
+            Logger.warning("setHasUserConsent called before SDK initialization")
+            return
+        }
+        configuration?.hasUserConsent = value
+    }
+
+    /// Updates the "do not sell" flag after `initialize`. Does not invent a US Privacy string.
+    public static func setDoNotSell(_ value: Bool?) {
+        guard configuration != nil else {
+            Logger.warning("setDoNotSell called before SDK initialization")
+            return
+        }
+        configuration?.doNotSell = value
+    }
+
+    /// Updates COPPA / age-restricted state after `initialize`.
+    public static func setAgeRestrictedUser(_ value: Bool?) {
+        guard configuration != nil else {
+            Logger.warning("setAgeRestrictedUser called before SDK initialization")
+            return
+        }
+        configuration?.isAgeRestrictedUser = value
+    }
+
+    /// Updates logging after `initialize` (MAX test mode or server parameters can change per load).
+    public static func setLoggingEnabled(_ enabled: Bool, debugEnabled: Bool) {
+        guard let config = configuration else { return }
+        configuration = config.withLogging(enableLogging: enabled, enableDebugMode: debugEnabled)
+        Logger.configureLogging(enableLogging: enabled, enableDebugMode: debugEnabled)
+    }
+
     /// Current publisher user id, if set during initialization or via `setUserId(_:)`.
     public static func getUserId() -> String? {
         configuration?.userId
@@ -511,13 +545,15 @@ public final class BidscubeSDK {
     public static func presentCachedAd(
         _ payload: BidscubeAdPayload,
         from viewController: UIViewController,
-        callback: AdCallback? = nil
+        callback: AdCallback? = nil,
+        isRewarded: Bool = false
     ) {
         let run: () -> Void = {
             AdViewController.presentAd(
                 placementId: payload.placementId,
                 adType: payload.adType,
                 cachedResponseBody: payload.responseBody,
+                isRewarded: isRewarded,
                 from: viewController,
                 callback: callback
             )

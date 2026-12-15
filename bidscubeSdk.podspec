@@ -1,6 +1,6 @@
 Pod::Spec.new do |spec|
   spec.name         = "BidscubeSDK"
-  spec.version      = "1.1.13"
+  spec.version      = "1.1.14"
   spec.summary      = "[Deprecated] Use BidscubeSDKAppLovin or BidscubeSDKAppLovinLegacy"
   spec.description  = <<-DESC
                       DEPRECATED: This pod excludes the AppLovin MAX adapter.

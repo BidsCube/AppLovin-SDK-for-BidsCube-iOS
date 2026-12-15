@@ -6,6 +6,7 @@ public final class AdViewController: UIViewController {
     private let placementId: String
     private let adType: AdType
     private let cachedResponseBody: String?
+    private let isRewarded: Bool
     private let callback: AdCallback?
     private var adView: UIView?
     private var backButton: UIButton!
@@ -24,11 +25,13 @@ public final class AdViewController: UIViewController {
         placementId: String,
         adType: AdType,
         cachedResponseBody: String? = nil,
+        isRewarded: Bool = false,
         callback: AdCallback? = nil
     ) {
         self.placementId = placementId
         self.adType = adType
         self.cachedResponseBody = cachedResponseBody
+        self.isRewarded = isRewarded
         self.callback = callback
         super.init(nibName: nil, bundle: nil)
     }
@@ -172,11 +175,14 @@ public final class AdViewController: UIViewController {
             if let cachedResponseBody {
                 let view = VideoAdView()
                 view.setPlacementInfo(placementId, callback: sessionCallback)
+                view.setRequiresReward(isRewarded)
                 view.setParentViewController(self)
                 view.loadAdFromCachedResponseBody(cachedResponseBody)
                 adView = view
             } else {
-                adView = BidscubeSDK.getVideoAdView(placementId, sessionCallback)
+                let view = BidscubeSDK.getVideoAdView(placementId, sessionCallback)
+                (view as? VideoAdView)?.setRequiresReward(isRewarded)
+                adView = view
             }
         case .native:
             adView = BidscubeSDK.getNativeAdView(
@@ -882,11 +888,13 @@ public extension AdViewController {
     static func presentAd(placementId: String,
                           adType: AdType,
                           cachedResponseBody: String? = nil,
+                          isRewarded: Bool = false,
                           from viewController: UIViewController,
                           callback: AdCallback? = nil) {
         let adViewController = AdViewController(placementId: placementId,
                                                 adType: adType,
                                                 cachedResponseBody: cachedResponseBody,
+                                                isRewarded: isRewarded,
                                                 callback: callback)
         adViewController.modalPresentationStyle = .fullScreen
         viewController.present(adViewController, animated: true)

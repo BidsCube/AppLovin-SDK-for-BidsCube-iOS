@@ -17,6 +17,16 @@ public final class SDKConfig {
     /// When `true`, fullscreen video closes immediately after linear playback ends or is skipped.
     /// Default is `false` (keep ad open for companion / last frame / manual close).
     public let autoClose: Bool
+    /// Explicit GDPR consent. `nil` leaves `IABTCF_*` in UserDefaults in effect.
+    public internal(set) var hasUserConsent: Bool?
+    /// Explicit TCF string. `nil` lets `ConsentManager` read `IABTCF_TCString`.
+    public internal(set) var gdprConsent: String?
+    /// Explicit US "do not sell". `nil` leaves `IABUSPrivacy_String` in effect.
+    public internal(set) var doNotSell: Bool?
+    /// Explicit US Privacy string. `nil` lets `ConsentManager` read `IABUSPrivacy_String`.
+    public internal(set) var usPrivacy: String?
+    /// Explicit COPPA / age-restricted user. `nil` means MAX did not set the flag.
+    public internal(set) var isAgeRestrictedUser: Bool?
 
     public var baseURL: String {
         URLBuilder.baseURLString(from: adRequestAuthority)
@@ -33,7 +43,12 @@ public final class SDKConfig {
                  skAdNetworkId: String?,
                  skAdNetworkConversionValue: Int,
                  userId: String?,
-                 autoClose: Bool) {
+                 autoClose: Bool,
+                 hasUserConsent: Bool? = nil,
+                 gdprConsent: String? = nil,
+                 doNotSell: Bool? = nil,
+                 usPrivacy: String? = nil,
+                 isAgeRestrictedUser: Bool? = nil) {
         self.enableLogging = enableLogging
         self.enableDebugMode = enableDebugMode
         self.defaultAdTimeoutMs = defaultAdTimeoutMs
@@ -46,6 +61,34 @@ public final class SDKConfig {
         self.skAdNetworkConversionValue = skAdNetworkConversionValue
         self.userId = Self.normalizeUserId(userId)
         self.autoClose = autoClose
+        self.hasUserConsent = hasUserConsent
+        self.gdprConsent = gdprConsent
+        self.doNotSell = doNotSell
+        self.usPrivacy = usPrivacy
+        self.isAgeRestrictedUser = isAgeRestrictedUser
+    }
+
+    /// Returns a copy with updated logging flags, preserving privacy overrides.
+    public func withLogging(enableLogging: Bool, enableDebugMode: Bool) -> SDKConfig {
+        SDKConfig(
+            enableLogging: enableLogging,
+            enableDebugMode: enableDebugMode,
+            defaultAdTimeoutMs: defaultAdTimeoutMs,
+            defaultAdPosition: defaultAdPosition,
+            adRequestAuthority: adRequestAuthority,
+            videoPlayerType: videoPlayerType,
+            customVideoPlayerFactory: customVideoPlayerFactory,
+            enableSKAdNetwork: enableSKAdNetwork,
+            skAdNetworkId: skAdNetworkId,
+            skAdNetworkConversionValue: skAdNetworkConversionValue,
+            userId: userId,
+            autoClose: autoClose,
+            hasUserConsent: hasUserConsent,
+            gdprConsent: gdprConsent,
+            doNotSell: doNotSell,
+            usPrivacy: usPrivacy,
+            isAgeRestrictedUser: isAgeRestrictedUser
+        )
     }
 
     /// Returns a copy with an updated auto-close policy.
@@ -62,7 +105,12 @@ public final class SDKConfig {
             skAdNetworkId: skAdNetworkId,
             skAdNetworkConversionValue: skAdNetworkConversionValue,
             userId: userId,
-            autoClose: autoClose
+            autoClose: autoClose,
+            hasUserConsent: hasUserConsent,
+            gdprConsent: gdprConsent,
+            doNotSell: doNotSell,
+            usPrivacy: usPrivacy,
+            isAgeRestrictedUser: isAgeRestrictedUser
         )
     }
 
@@ -80,7 +128,12 @@ public final class SDKConfig {
             skAdNetworkId: skAdNetworkId,
             skAdNetworkConversionValue: skAdNetworkConversionValue,
             userId: userId,
-            autoClose: autoClose
+            autoClose: autoClose,
+            hasUserConsent: hasUserConsent,
+            gdprConsent: gdprConsent,
+            doNotSell: doNotSell,
+            usPrivacy: usPrivacy,
+            isAgeRestrictedUser: isAgeRestrictedUser
         )
     }
 
@@ -91,7 +144,7 @@ public final class SDKConfig {
     }
 
     public final class Builder {
-        private var enableLogging: Bool = true
+        private var enableLogging: Bool = false
         private var enableDebugMode: Bool = false
         private var defaultAdTimeoutMs: Int = 30000
         private var defaultAdPosition: AdPosition = .unknown
@@ -103,6 +156,11 @@ public final class SDKConfig {
         private var skAdNetworkConversionValue: Int = 0
         private var userId: String? = nil
         private var autoClose: Bool = false
+        private var hasUserConsent: Bool?
+        private var gdprConsent: String?
+        private var doNotSell: Bool?
+        private var usPrivacy: String?
+        private var isAgeRestrictedUser: Bool?
 
         public init() {}
 
@@ -191,6 +249,36 @@ public final class SDKConfig {
             self.autoClose = value
             return self
         }
+
+        @discardableResult
+        public func hasUserConsent(_ value: Bool?) -> Builder {
+            self.hasUserConsent = value
+            return self
+        }
+
+        @discardableResult
+        public func gdprConsent(_ value: String?) -> Builder {
+            self.gdprConsent = value
+            return self
+        }
+
+        @discardableResult
+        public func doNotSell(_ value: Bool?) -> Builder {
+            self.doNotSell = value
+            return self
+        }
+
+        @discardableResult
+        public func usPrivacy(_ value: String?) -> Builder {
+            self.usPrivacy = value
+            return self
+        }
+
+        @discardableResult
+        public func isAgeRestrictedUser(_ value: Bool?) -> Builder {
+            self.isAgeRestrictedUser = value
+            return self
+        }
         
 
         public func build() -> SDKConfig {
@@ -206,7 +294,12 @@ public final class SDKConfig {
                 skAdNetworkId: skAdNetworkId,
                 skAdNetworkConversionValue: skAdNetworkConversionValue,
                 userId: userId,
-                autoClose: autoClose
+                autoClose: autoClose,
+                hasUserConsent: hasUserConsent,
+                gdprConsent: gdprConsent,
+                doNotSell: doNotSell,
+                usPrivacy: usPrivacy,
+                isAgeRestrictedUser: isAgeRestrictedUser
             )
         }
     }

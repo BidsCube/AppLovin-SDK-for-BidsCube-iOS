@@ -12,6 +12,7 @@ public final class VideoAdView: UIView {
     weak var parentViewController: UIViewController?
     private var didReportLoaded = false
     var clickURL: String?
+    var requiresReward = false
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -70,6 +71,10 @@ public final class VideoAdView: UIView {
     public func setPlacementInfo(_ placementId: String, callback: AdCallback?) {
         self.placementId = placementId
         self.callback = callback
+    }
+
+    func setRequiresReward(_ requiresReward: Bool) {
+        self.requiresReward = requiresReward
     }
     
     public func setParentViewController(_ viewController: UIViewController?) {

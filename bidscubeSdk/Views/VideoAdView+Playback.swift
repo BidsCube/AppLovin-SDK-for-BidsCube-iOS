@@ -14,6 +14,7 @@ extension VideoAdView {
 
     func attachDefaultVideoHandler(_ handler: BidscubeDefaultVideoHandler) {
         handler.setPlacementInfo(placementId, callback: callback)
+        handler.setRequiresReward(requiresReward)
         handler.setParentViewController(parentViewController)
         addSubview(handler)
         handler.translatesAutoresizingMaskIntoConstraints = false
@@ -76,6 +77,7 @@ extension VideoAdView {
         Logger.player("Using AVPlayer for inline progressive VAST placement \(placementId)")
         let handler = LegacyVideoAdHandler()
         handler.setPlacementInfo(placementId, callback: callback)
+        handler.setRequiresReward(requiresReward)
         handler.setParentViewController(parentViewController)
         addSubview(handler)
         handler.translatesAutoresizingMaskIntoConstraints = false

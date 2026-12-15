@@ -138,7 +138,7 @@ public struct URLBuilder {
         nativeHeight: Int?,
         userId: String?
     ) -> [URLQueryItem] {
-        let items: [URLQueryItem]
+        var items: [URLQueryItem]
         switch adType {
         case .image:
             items = [
@@ -153,10 +153,8 @@ public struct URLBuilder {
                 URLQueryItem(name: Constants.QueryParams.language, value: DeviceInfo.language),
                 URLQueryItem(name: Constants.QueryParams.deviceWidth, value: String(DeviceInfo.deviceWidth)),
                 URLQueryItem(name: Constants.QueryParams.deviceHeight, value: String(DeviceInfo.deviceHeight)),
-                URLQueryItem(name: Constants.QueryParams.userAgent, value: DeviceInfo.userAgent),
-                URLQueryItem(name: Constants.QueryParams.advertisingId, value: DeviceInfo.advertisingIdentifier),
-                URLQueryItem(name: Constants.QueryParams.doNotTrack, value: String(DeviceInfo.doNotTrack))
-            ]
+                URLQueryItem(name: Constants.QueryParams.userAgent, value: DeviceInfo.userAgent)
+            ] + trackingQueryItems()
 
         case .video:
             items = [
@@ -169,14 +167,12 @@ public struct URLBuilder {
                 URLQueryItem(name: Constants.QueryParams.bundle, value: DeviceInfo.bundleId),
                 URLQueryItem(name: Constants.QueryParams.name, value: DeviceInfo.appName),
                 URLQueryItem(name: Constants.QueryParams.appVersion, value: DeviceInfo.appVersion),
-                URLQueryItem(name: Constants.QueryParams.advertisingId, value: DeviceInfo.advertisingIdentifier),
-                URLQueryItem(name: Constants.QueryParams.doNotTrack, value: String(DeviceInfo.doNotTrack)),
                 URLQueryItem(name: Constants.QueryParams.appStoreURL, value: DeviceInfo.appStoreURL),
                 URLQueryItem(name: Constants.QueryParams.userAgent, value: DeviceInfo.userAgent),
                 URLQueryItem(name: Constants.QueryParams.language, value: DeviceInfo.language),
                 URLQueryItem(name: Constants.QueryParams.deviceWidth, value: String(DeviceInfo.deviceWidth)),
                 URLQueryItem(name: Constants.QueryParams.deviceHeight, value: String(DeviceInfo.deviceHeight))
-            ]
+            ] + trackingQueryItems()
 
         case .native:
             let requestWidth = nativeWidth ?? DeviceInfo.logicalScreenWidth
@@ -189,24 +185,46 @@ public struct URLBuilder {
                 URLQueryItem(name: Constants.QueryParams.bundle, value: nullLiteralIfEmpty(DeviceInfo.bundleId)),
                 URLQueryItem(name: Constants.QueryParams.name, value: nullLiteralIfEmpty(DeviceInfo.appName)),
                 URLQueryItem(name: Constants.QueryParams.appVersion, value: nullLiteralIfEmpty(DeviceInfo.appVersion)),
-                URLQueryItem(name: Constants.QueryParams.advertisingId, value: nullLiteralIfEmpty(DeviceInfo.advertisingIdentifier)),
-                URLQueryItem(name: Constants.QueryParams.doNotTrack, value: String(DeviceInfo.doNotTrack)),
                 URLQueryItem(name: Constants.QueryParams.appStoreURL, value: nullLiteralIfEmpty(DeviceInfo.appStoreURL)),
                 URLQueryItem(name: Constants.QueryParams.userAgent, value: nullLiteralIfEmpty(DeviceInfo.userAgent)),
-                URLQueryItem(name: Constants.Privacy.gdprKey, value: DeviceInfo.gdpr),
-                URLQueryItem(name: Constants.Privacy.gdprConsentKey, value: nullLiteralIfEmpty(DeviceInfo.gdprConsent)),
-                URLQueryItem(name: Constants.Privacy.usPrivacyKey, value: nullLiteralIfEmpty(DeviceInfo.usPrivacy)),
                 URLQueryItem(name: Constants.Privacy.ccpaKey, value: DeviceInfo.ccpa),
-                URLQueryItem(name: Constants.Privacy.coppaKey, value: DeviceInfo.coppa),
                 URLQueryItem(name: Constants.QueryParams.language, value: nullLiteralIfEmpty(DeviceInfo.language)),
                 URLQueryItem(name: Constants.QueryParams.deviceWidth, value: String(DeviceInfo.deviceWidth)),
                 URLQueryItem(name: Constants.QueryParams.deviceHeight, value: String(DeviceInfo.deviceHeight)),
                 URLQueryItem(name: Constants.QueryParams.width, value: String(requestWidth)),
                 URLQueryItem(name: Constants.QueryParams.height, value: String(requestHeight))
             ]
+            items.append(contentsOf: trackingQueryItems())
         }
 
-        return appendUserIdIfPresent(to: items, userId: userId)
+        return appendConsentItems(to: appendUserIdIfPresent(to: items, userId: userId))
+    }
+
+    private static func trackingQueryItems() -> [URLQueryItem] {
+        if ConsentManager.shouldLimitTracking() {
+            return [URLQueryItem(name: Constants.QueryParams.doNotTrack, value: "1")]
+        }
+        return [
+            URLQueryItem(name: Constants.QueryParams.advertisingId, value: DeviceInfo.advertisingIdentifier),
+            URLQueryItem(name: Constants.QueryParams.doNotTrack, value: String(DeviceInfo.doNotTrack))
+        ]
+    }
+
+    private static func appendConsentItems(to queryItems: [URLQueryItem]) -> [URLQueryItem] {
+        var items = queryItems
+        if let gdprApplies = ConsentManager.gdprApplies() {
+            items.append(URLQueryItem(name: Constants.Privacy.gdprKey, value: gdprApplies))
+        }
+        if let tcString = ConsentManager.tcString() {
+            items.append(URLQueryItem(name: Constants.Privacy.gdprConsentKey, value: tcString))
+        }
+        if let usPrivacy = ConsentManager.usPrivacyString() {
+            items.append(URLQueryItem(name: Constants.Privacy.usPrivacyKey, value: usPrivacy))
+        }
+        if let coppa = ConsentManager.coppaValue() {
+            items.append(URLQueryItem(name: Constants.Privacy.coppaKey, value: coppa))
+        }
+        return items
     }
 
     private static func appendUserIdIfPresent(to queryItems: [URLQueryItem], userId: String?) -> [URLQueryItem] {
